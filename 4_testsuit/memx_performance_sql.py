@@ -5,6 +5,7 @@ from utilities.dfp_inspect import dfp_inspect
 from utilities.benchmark import Benchmark
 from tool.perf_report import result_processing
 import multiprocessing
+from queue import Empty
 import psutil
 import time
 import pymssql
@@ -342,7 +343,13 @@ def main(cmd_arg, loop):
                             temperature_lists.append(temperature)
                             time.sleep(interval)
                         worker_process.join()
-                        ofmaps, latency, fps = result_queue.get()
+                        if worker_process.exitcode != 0:
+                            raise RuntimeError(f"Benchmark process exited with code {worker_process.exitcode}")
+                        # The joined worker has flushed its queue. No future producer exists.
+                        try:
+                            ofmaps, latency, fps = result_queue.get_nowait()
+                        except Empty as exc:
+                            raise RuntimeError("Benchmark process returned no result") from exc
                         fps_list.append(fps)
                         loop_cpu = sum(cpu_list) / len(cpu_list)
                         loop_power = sum(power_list) / len(power_list)

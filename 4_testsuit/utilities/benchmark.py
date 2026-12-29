@@ -1,6 +1,7 @@
 import numpy as np
 from pathlib import Path
-from threading import Thread, Lock
+from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
 from utilities.dfp_inspect import dfp_inspect
 import mxa # mxa driver
 import time
@@ -382,16 +383,15 @@ class Benchmark:
 
         # Run inference
         if threading:
-            if (self.fps > 0):
-                threads = [Thread(target=self.__send_fps, args=(ifmaps,frames,), daemon=True),
-                    Thread(target=self.__receive, args=(ofmaps,frames,), daemon=True)]
-            else:
-                threads = [Thread(target=self.__send, args=(ifmaps,frames,), daemon=True),
-                    Thread(target=self.__receive, args=(ofmaps,frames,), daemon=True)]
-            start = time.time()
-            [t.start() for t in threads]
-            [t.join() for t in threads]
-            dt = time.time() - start
+            send = self.__send_fps if self.fps > 0 else self.__send
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                start = time.time()
+                sender = pool.submit(send, ifmaps, frames)
+                receiver = pool.submit(self.__receive, ofmaps, frames)
+                # Propagate either stream failure before reporting frames or FPS.
+                sender.result()
+                receiver.result()
+                dt = time.time() - start
 
             latency = -1
             fps = frames / dt
